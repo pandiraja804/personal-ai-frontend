@@ -1,0 +1,272 @@
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Activity Tracker</h1>
+      <div class="sub">Tell me what you did each hour — I'll classify it and compare it with your plan.</div>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="icon-btn" (click)="shift(-1)" aria-label="Previous day"><app-icon name="chevron-left" /></button>
+      <div class="date-pill">{{ date() | prettyDate: 'long' }}</div>
+      <button type="button" class="icon-btn" (click)="shift(1)" [disabled]="isToday()" aria-label="Next day"><app-icon name="chevron-right" /></button>
+      @if (!isToday()) {
+        <button type="button" class="btn btn-secondary btn-sm" (click)="goToday()">Today</button>
+      }
+      <button type="button" class="icon-btn" (click)="reload()" aria-label="Refresh"><app-icon name="refresh" /></button>
+    </div>
+  </div>
+
+  <!-- Reminder -->
+  @if (pendingSlots().length > 0) {
+    <div class="alert alert-warning reminder">
+      <app-icon name="bell" [size]="18" />
+      <div class="grow">
+        <strong>{{ pendingSlots().length }} {{ pendingSlots().length === 1 ? 'hour is' : 'hours are' }} waiting for a check-in.</strong>
+        Unanswered hours become “missed” at the end of the day — they're never counted as wasted time.
+      </div>
+    </div>
+  }
+
+  <div class="grid top">
+    <!-- Quick check-in -->
+    <div class="card checkin-card">
+      <div class="card-head">
+        <h2><app-icon name="clock" /> Hourly check-in</h2>
+        <span class="hint">Saves to the hour that just finished</span>
+      </div>
+      <form [formGroup]="quickForm" (ngSubmit)="quickCheckin()" class="stack">
+        <textarea class="textarea" formControlName="response" rows="3" maxlength="2000"
+                  placeholder="What did you do in the last hour? e.g. “Finished the login API and wrote tests”"
+                  aria-label="What did you do in the last hour?"></textarea>
+        <div class="row-between">
+          <span class="faint small">English, Tamil or Tanglish — all fine.</span>
+          <button type="submit" class="btn btn-primary" [disabled]="quickSaving() || !quickForm.value.response?.trim()">
+            @if (quickSaving()) { <span class="spinner" style="width: 14px; height: 14px"></span> Classifying… }
+            @else { <app-icon name="check" [size]="15" /> Check in }
+          </button>
+        </div>
+      </form>
+      @if (quickConflict(); as c) {
+        <div class="alert alert-info mt">
+          <app-icon name="info" [size]="16" />
+          <div class="grow">You've already checked in for that hour. Want to correct it instead?</div>
+          <button type="button" class="btn btn-secondary btn-xs" (click)="correctConflict()">Correct it</button>
+        </div>
+      }
+    </div>
+
+    <!-- Progress -->
+    <div class="card">
+      <div class="card-head"><h2><app-icon name="target" /> Today's progress</h2></div>
+      @if (view.loading() && !view.data()) {
+        <app-skeleton [rows]="3" />
+      } @else {
+        <div class="progress-big">
+          <div>
+            <div class="rate">{{ checkinRate() === null ? '—' : checkinRate() + '%' }}</div>
+            <div class="muted small">of finished hours checked in</div>
+          </div>
+          @if (live.data(); as l) {
+            <div class="mini-stats">
+              <div><span class="muted small">Focus</span><strong>{{ l.focus_ratio_percent === null ? '—' : l.focus_ratio_percent + '%' }}</strong></div>
+              <div><span class="muted small">Tracked</span><strong>{{ l.tracked_minutes | duration }}</strong></div>
+            </div>
+          }
+        </div>
+        <div class="progress seg-bar" role="img"
+             [attr.aria-label]="counts().completed + ' completed, ' + counts().missed + ' missed, ' + counts().due + ' awaiting, ' + counts().upcoming + ' upcoming'">
+          @if (rows().length) {
+            <span [style.width.%]="(counts().completed / rows().length) * 100" class="s-done"></span>
+            <span [style.width.%]="(counts().missed / rows().length) * 100" class="s-missed"></span>
+            <span [style.width.%]="(counts().due / rows().length) * 100" class="s-due"></span>
+          }
+        </div>
+        <div class="legend">
+          <span><app-icon name="check-circle" [size]="14" class="t-done" /> {{ counts().completed }} completed</span>
+          <span><app-icon name="x-circle" [size]="14" class="t-missed" /> {{ counts().missed }} missed</span>
+          <span><app-icon name="clock" [size]="14" class="t-due" /> {{ counts().due }} awaiting</span>
+          <span><app-icon name="calendar" [size]="14" class="faint" /> {{ counts().upcoming }} upcoming</span>
+        </div>
+      }
+    </div>
+  </div>
+
+  <div class="grid main">
+    <!-- Hourly timeline -->
+    <div class="card">
+      <div class="card-head">
+        <h2><app-icon name="activity" /> Hour by hour</h2>
+        <span class="hint">Planned vs what you actually did</span>
+      </div>
+      @if (view.loading() && !view.data()) {
+        <app-skeleton [rows]="6" [height]="52" />
+      } @else if (view.errorMessage()) {
+        <app-error-state [message]="view.errorMessage()!" (retry)="view.load()" />
+      } @else if (rows().length === 0) {
+        <app-empty-state icon="clock" title="No tracking slots for this day"
+                         text="Hourly check-in slots are created by the backend scheduler during your tracking window." />
+      } @else {
+        <div class="hours">
+          @for (r of rows(); track r.start) {
+            <div class="hour state-{{ r.state }}" [class.now]="currentHour() === r.start">
+              <div class="h-time">
+                <div class="mono">{{ r.start | time12 }}</div>
+                <div class="faint small mono">{{ r.end | time12 }}</div>
+              </div>
+              <div class="h-marker">
+                @switch (r.state) {
+                  @case ('completed') { <app-icon name="check" [size]="13" /> }
+                  @case ('missed') { <app-icon name="x" [size]="13" /> }
+                  @case ('due') { <app-icon name="clock" [size]="13" /> }
+                  @default { <span></span> }
+                }
+              </div>
+              <div class="h-body">
+                <div class="h-plan">
+                  @if (r.planned) {
+                    <span class="faint small">Planned:</span> <span class="small">{{ r.planned.activity }}</span>
+                  } @else {
+                    <span class="faint small">Nothing planned</span>
+                  }
+                  @if (currentHour() === r.start) { <span class="badge badge-primary">Now</span> }
+                </div>
+
+                @if (r.activity && r.state === 'completed') {
+                  <div class="h-actual">
+                    <span class="cat-badge {{ tone[r.activity.category] }}">{{ r.activity.category_label }}</span>
+                    @if (r.activity.matches_plan === true) { <span class="badge badge-success">On plan</span> }
+                    @if (r.activity.matches_plan === false) { <span class="badge badge-warning">Off plan</span> }
+                    @if (r.activity.is_corrected) { <span class="badge">Corrected</span> }
+                  </div>
+                  <div class="h-text">{{ r.activity.user_response }}</div>
+                  @if (r.activity.ai_description && r.activity.ai_description !== r.activity.user_response) {
+                    <div class="faint small">AI: {{ r.activity.ai_description }}</div>
+                  }
+                } @else if (r.state === 'missed') {
+                  <div class="h-text muted">No check-in was received for this hour.</div>
+                } @else if (r.state === 'upcoming') {
+                  <div class="h-text faint">Check in after {{ r.end | time12 }}.</div>
+                }
+
+                @if (checkinRow() === r.start) {
+                  <div class="row-form">
+                    <input class="input input-sm grow" [ngModel]="rowText()" (ngModelChange)="rowText.set($event)" maxlength="2000"
+                           placeholder="What did you do during this hour?" (keydown.enter)="submitRowCheckin(r)" aria-label="What did you do during this hour?" />
+                    <button type="button" class="btn btn-primary btn-sm" (click)="submitRowCheckin(r)" [disabled]="rowSaving() || !rowText().trim()">
+                      @if (rowSaving()) { <span class="spinner" style="width: 12px; height: 12px"></span> } Save
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="checkinRow.set(null)">Cancel</button>
+                  </div>
+                }
+              </div>
+              <div class="h-actions">
+                @if (r.state === 'due' && checkinRow() !== r.start) {
+                  <button type="button" class="btn btn-primary btn-xs" (click)="startRowCheckin(r)">Check in</button>
+                }
+                @if (r.state === 'missed' && r.activity) {
+                  <button type="button" class="btn btn-secondary btn-xs" (click)="openCorrection(r.activity)">Fill in</button>
+                }
+                @if (r.state === 'completed' && r.activity) {
+                  <button type="button" class="icon-btn sm" (click)="openCorrection(r.activity)" aria-label="Correct this hour" title="Correct">
+                    <app-icon name="edit" [size]="14" />
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Goals -->
+    <div class="card goals-card">
+      <div class="card-head"><h2><app-icon name="target" /> Daily goals</h2></div>
+      <form [formGroup]="goalForm" (ngSubmit)="addGoal()" class="goal-form">
+        <input class="input input-sm grow" formControlName="goal" placeholder="Add a goal for this day" maxlength="500" aria-label="New goal" />
+        <select class="select input-sm prio" formControlName="priority" aria-label="Priority">
+          <option [ngValue]="5">P5 · top</option>
+          <option [ngValue]="4">P4</option>
+          <option [ngValue]="3">P3</option>
+          <option [ngValue]="2">P2</option>
+          <option [ngValue]="1">P1 · low</option>
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm" [disabled]="goalSaving() || !goalForm.value.goal?.trim()" aria-label="Add goal">
+          <app-icon name="plus" [size]="14" />
+        </button>
+      </form>
+      @if (view.loading() && !view.data()) {
+        <app-skeleton [rows]="3" />
+      } @else {
+        <ul class="goals">
+          @for (g of goals(); track g.id) {
+            <li [class.done]="g.status === 'achieved'">
+              <button type="button" class="goal-check" (click)="setGoalStatus(g, g.status === 'achieved' ? 'pending' : 'achieved')"
+                      [attr.aria-label]="g.status === 'achieved' ? 'Mark as pending' : 'Mark as achieved'" [disabled]="goalBusy() === g.id">
+                @if (g.status === 'achieved') { <app-icon name="check" [size]="13" /> }
+              </button>
+              <div class="grow">
+                <div class="g-text">{{ g.goal }}</div>
+                <div class="row">
+                  <span class="badge" [class.badge-danger]="g.priority >= 5" [class.badge-warning]="g.priority === 4">P{{ g.priority }}</span>
+                  <select class="g-status" [ngModel]="g.status" (ngModelChange)="setGoalStatus(g, $event)" aria-label="Goal status" [disabled]="goalBusy() === g.id">
+                    @for (s of goalStatuses; track s.key) { <option [value]="s.key">{{ s.label }}</option> }
+                  </select>
+                </div>
+              </div>
+              <button type="button" class="icon-btn sm danger" (click)="deleteGoal(g)" aria-label="Delete goal" [disabled]="goalBusy() === g.id">
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </li>
+          } @empty {
+            <li class="faint small empty-goals">No goals yet. What would make this day a win?</li>
+          }
+        </ul>
+      }
+    </div>
+  </div>
+</div>
+
+@if (correcting(); as a) {
+  <app-modal [title]="a.category === 'missed_checkin' ? 'Fill in a missed hour' : 'Correct this hour'" (close)="correcting.set(null)">
+    <div class="corr-head">
+      <span class="mono">{{ a.start_time | time12 }} – {{ a.end_time | time12 }}</span>
+      <span class="cat-badge {{ tone[a.category] }}">{{ a.category_label }}</span>
+    </div>
+    <form [formGroup]="correctForm" (ngSubmit)="saveCorrection()" id="corr-form" class="stack">
+      <div class="field">
+        <label for="c-resp">What did you do?</label>
+        <textarea id="c-resp" class="textarea" formControlName="user_response" rows="3" maxlength="2000"></textarea>
+        <span class="help">If you only change this text, I'll re-classify it automatically.</span>
+      </div>
+      <div class="field">
+        <label for="c-cat">Category</label>
+        <select id="c-cat" class="select" formControlName="category">
+          <option value="">{{ a.category === 'missed_checkin' ? 'Let AI decide' : 'Keep current' }}</option>
+          @for (c of categories; track c) { <option [value]="c">{{ labels[c] }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="c-reason">Reason <span class="faint">(optional)</span></label>
+        <input id="c-reason" class="input" formControlName="reason" maxlength="500" />
+      </div>
+      @if (correctError()) { <div class="alert alert-danger">{{ correctError() }}</div> }
+      @if (a.revision_history.length) {
+        <details class="revs">
+          <summary>{{ a.revision_history.length }} earlier version(s)</summary>
+          @for (rv of a.revision_history; track $index) {
+            <div class="rev">
+              <span class="faint small">{{ rv.at | timestamp }}</span> · {{ labels[rv.category] || rv.category }}
+              @if (rv.user_response) { — “{{ rv.user_response }}” }
+              @if (rv.reason) { <span class="faint"> ({{ rv.reason }})</span> }
+            </div>
+          }
+        </details>
+      }
+    </form>
+    <div modal-footer>
+      <button type="button" class="btn btn-secondary" (click)="correcting.set(null)">Cancel</button>
+      <button type="submit" form="corr-form" class="btn btn-primary" [disabled]="correctSaving()">
+        @if (correctSaving()) { <span class="spinner" style="width: 14px; height: 14px"></span> } Save
+      </button>
+    </div>
+  </app-modal>
+}

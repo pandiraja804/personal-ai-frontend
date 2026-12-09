@@ -1,0 +1,196 @@
+<div class="card">
+  <div class="card-head">
+    <h2><app-icon name="upload" /> Upload a schedule</h2>
+    <span class="hint">PDF · Excel (.xlsx) · CSV · Word (.docx) · up to {{ maxMb }} MB</span>
+  </div>
+
+  @if (!doc() && !loadingDoc()) {
+    @if (!file()) {
+      <label class="drop" [class.dragging]="dragging()" (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)">
+        <input type="file" accept=".pdf,.xlsx,.csv,.docx" (change)="onFileInput($event)" hidden />
+        <div class="drop-icon"><app-icon name="upload" [size]="24" /></div>
+        <div class="drop-title">Drag & drop your schedule here</div>
+        <div class="muted small">or <span class="browse">browse files</span> — I'll read the dates, times and activities for you</div>
+        <div class="types">
+          @for (t of allowed; track t) {
+            <span class="type type-{{ t }}">{{ t.toUpperCase() }}</span>
+          }
+        </div>
+      </label>
+    } @else {
+      <div class="file-row">
+        <div class="file-icon type-{{ file()!.name.split('.').pop()?.toLowerCase() }}"><app-icon name="file" [size]="20" /></div>
+        <div class="grow">
+          <div class="file-name truncate">{{ file()!.name }}</div>
+          <div class="muted small">{{ formatSize(file()!.size) }} · ready to extract</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="clearFile()" [disabled]="uploading()">Change</button>
+        <button type="button" class="btn btn-primary btn-sm" (click)="upload()" [disabled]="uploading()">
+          @if (uploading()) {
+            <span class="spinner" style="width: 14px; height: 14px"></span> Reading file…
+          } @else {
+            <app-icon name="sparkle" [size]="15" /> Extract schedule
+          }
+        </button>
+      </div>
+      @if (localPreview(); as p) {
+        <div class="local-preview">
+          <div class="lp-label">File preview</div>
+          @if (p.kind === 'text') {
+            <pre>{{ p.lines.join('\n') }}</pre>
+          } @else {
+            <object [data]="p.url" type="application/pdf" class="pdf" aria-label="PDF preview">
+              <div class="muted small pad">Preview not available in this browser.</div>
+            </object>
+          }
+        </div>
+      }
+    }
+
+    @if (fileError(); as err) {
+      <div class="alert alert-danger mt"><app-icon name="alert" [size]="16" /> {{ err }}</div>
+    }
+    @if (duplicateInfo(); as dup) {
+      <div class="alert alert-warning mt">
+        <app-icon name="alert" [size]="16" />
+        <div>
+          <strong>Duplicate schedule.</strong> {{ dup.message }}
+          @if (dup.importedAt) {
+            <div class="small">Imported {{ dup.importedAt | timestamp }}. Your existing entries were kept — nothing was duplicated.</div>
+          }
+        </div>
+      </div>
+    } @else if (uploadError()) {
+      <div class="alert alert-danger mt"><app-icon name="alert" [size]="16" /> {{ uploadError()!.message }}</div>
+    }
+  }
+
+  @if (loadingDoc()) {
+    <app-skeleton [rows]="5" [height]="30" />
+  }
+
+  <!-- Extraction preview / review -->
+  @if (doc(); as d) {
+    <div class="review">
+      <div class="review-head">
+        <div class="file-icon type-{{ d.file_type }}"><app-icon name="file" [size]="20" /></div>
+        <div class="grow">
+          <div class="file-name truncate">{{ d.original_filename }}</div>
+          <div class="muted small">
+            {{ formatSize(d.file_size) }} · extracted by {{ d.extraction_method === 'ai' ? 'AI' : d.extraction_method || '—' }}
+            @if (preview()?.date_range; as r) {
+              · {{ r.start | prettyDate }} → {{ r.end | prettyDate }}
+            }
+          </div>
+        </div>
+        <span class="badge" [class.badge-success]="d.status === 'extracted'" [class.badge-danger]="d.status === 'failed'">{{ d.status }}</span>
+      </div>
+
+      @if (reshown()) {
+        <div class="alert alert-info"><app-icon name="info" [size]="16" /> You uploaded this file before and it hasn't been saved yet — here's its preview.</div>
+      }
+
+      @if (sheet(); as sh) {
+        <div class="alert alert-info">
+          <app-icon name="info" [size]="16" />
+          <div>Read your spreadsheet by its column names: <strong>{{ sh.columns.join(', ') }}</strong>.
+            Dates come from the Date column only. Day is used just as a cross-check, and Category isn't imported.</div>
+        </div>
+      }
+
+      @if (!canReview() && d.status === 'failed') {
+        <div class="alert alert-danger"><app-icon name="alert" [size]="16" /> {{ d.error_message || 'No schedule could be extracted from this file.' }}</div>
+      } @else if (!canReview()) {
+        <div class="alert alert-info"><app-icon name="info" [size]="16" /> This document is {{ d.status }} and can't be reviewed again.</div>
+      } @else {
+        <div class="counts">
+          <div class="count-box"><strong>{{ totalRows() }}</strong><span>total rows</span></div>
+          <div class="count-box"><strong>{{ entries().length }}</strong><span>to import</span></div>
+          <div class="count-box" [class.warn]="reviewRejected().length > 0"><strong>{{ reviewRejected().length }}</strong><span>rejected rows</span></div>
+          <div class="count-box" [class.warn]="reviewWarnings().length > 0"><strong>{{ reviewWarnings().length }}</strong><span>warnings</span></div>
+        </div>
+
+        @if (reviewWarnings().length) {
+          <div class="alert alert-warning">
+            <app-icon name="alert" [size]="16" />
+            <div><strong>Overlaps, duplicates or mismatches found</strong>
+              <ul>@for (w of reviewWarnings(); track $index) {<li>{{ w }}</li>}</ul>
+            </div>
+          </div>
+        }
+        @if (reviewRejected().length) {
+          <details class="rejected">
+            <summary>{{ reviewRejected().length }} row(s) couldn't be read — see why</summary>
+            <ul>
+              @for (r of reviewRejected(); track $index) {
+                <li><strong>Row {{ r.row }}:</strong> {{ r.reason }} <span class="faint">{{ rejectedEntry(r.entry) }}</span></li>
+              }
+            </ul>
+          </details>
+        }
+
+        <div class="field title-field">
+          <label for="plan-title">Plan name</label>
+          <input id="plan-title" class="input" [ngModel]="title()" (ngModelChange)="title.set($event)" maxlength="200" />
+        </div>
+
+        <div class="table-scroll">
+          <table class="table compact entries">
+            <thead>
+              <tr><th>Date</th><th>Start</th><th>End</th><th>Activity</th><th>Description</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (e of entries(); track e._key) {
+                <tr>
+                  <td><input class="input input-sm" type="date" [value]="e.date" (change)="updateRow(e._key, 'date', $any($event.target).value)" aria-label="Date" /></td>
+                  <td><input class="input input-sm" type="time" [value]="e.start_time" (change)="updateRow(e._key, 'start_time', $any($event.target).value)" aria-label="Start time" /></td>
+                  <td><input class="input input-sm" type="time" [value]="e.end_time" (change)="updateRow(e._key, 'end_time', $any($event.target).value)" aria-label="End time" /></td>
+                  <td><input class="input input-sm" [value]="e.activity" maxlength="255" (change)="updateRow(e._key, 'activity', $any($event.target).value)" aria-label="Activity" /></td>
+                  <td><input class="input input-sm" [value]="e.notes ?? ''" (change)="updateRow(e._key, 'notes', $any($event.target).value)" aria-label="Description" /></td>
+                  <td><button type="button" class="icon-btn sm danger" (click)="removeRow(e._key)" aria-label="Remove row"><app-icon name="trash" [size]="14" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="muted">No valid entries were found. Add rows manually or upload a different file.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm add-row" (click)="addRow()"><app-icon name="plus" [size]="14" /> Add row</button>
+
+        <div class="review-actions">
+          <span class="muted small">Entries are re-checked when saved; identical existing entries are skipped automatically.</span>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" (click)="reject()" [disabled]="rejecting() || approving()">Discard</button>
+            <button type="button" class="btn btn-primary" (click)="approve()" [disabled]="approving() || !entries().length">
+              @if (approving()) { <span class="spinner" style="width: 14px; height: 14px"></span> }
+              <app-icon name="check" [size]="15" /> Save to my schedule
+            </button>
+          </div>
+        </div>
+      }
+      @if (!canReview()) {
+        <div class="review-actions"><span></span><button type="button" class="btn btn-secondary btn-sm" (click)="doc.set(null)">Close</button></div>
+      }
+    </div>
+  }
+
+  @if (result(); as r) {
+    <div class="alert alert-success mt">
+      <app-icon name="check-circle" [size]="16" />
+      <div class="grow">
+        <strong>{{ r.saved }} {{ r.saved === 1 ? 'activity' : 'activities' }} saved</strong> to “{{ r.plan.title }}”
+        ({{ r.plan.start_date | prettyDate }} → {{ r.plan.end_date | prettyDate }}).
+        @if (r.skipped_duplicates.length) {
+          <div>{{ r.skipped_duplicates.length }} duplicate {{ r.skipped_duplicates.length === 1 ? 'entry was' : 'entries were' }} already in your schedule and skipped.</div>
+        }
+        @if (r.rejected.length) {
+          <div>{{ r.rejected.length }} row(s) were rejected on save.</div>
+        }
+        @for (w of r.warnings; track $index) {
+          <div>⚠ {{ w }}</div>
+        }
+      </div>
+      <button type="button" class="icon-btn sm" (click)="dismissResult()" aria-label="Dismiss"><app-icon name="x" [size]="14" /></button>
+    </div>
+  }
+</div>

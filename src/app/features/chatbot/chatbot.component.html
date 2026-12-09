@@ -1,0 +1,91 @@
+<div class="chat-layout">
+  <!-- Conversation history -->
+  <aside class="sessions card" [class.open]="showSessions()">
+    <button type="button" class="btn btn-gradient new-btn" (click)="newChat()">
+      <app-icon name="plus" [size]="16" /> New conversation
+    </button>
+    <div class="search">
+      <app-icon name="search" [size]="15" />
+      <input class="input input-sm" type="search" placeholder="Search past messages" [formControl]="search" aria-label="Search chat history" />
+    </div>
+
+    <div class="list">
+      @if (searchResults(); as results) {
+        <div class="list-label">Search results</div>
+        @for (m of results; track m.id) {
+          <button type="button" class="session" (click)="openFromSearch(m)">
+            <div class="s-title truncate">{{ m.content }}</div>
+            <div class="s-meta">{{ m.role === 'user' ? 'You' : 'Assistant' }} · {{ m.created_at | relative }}</div>
+          </button>
+        } @empty {
+          <div class="faint small pad">No messages match.</div>
+        }
+      } @else if (searching()) {
+        <div class="pad"><app-skeleton [rows]="3" /></div>
+      } @else {
+        <div class="list-label">Recent conversations</div>
+        @if (sessions.loading() && !sessions.data()) {
+          <div class="pad"><app-skeleton [rows]="4" [height]="34" /></div>
+        } @else if (sessions.errorMessage()) {
+          <app-error-state [message]="sessions.errorMessage()!" (retry)="sessions.load()" />
+        } @else {
+          @for (s of sessions.data()?.data ?? []; track s.id) {
+            <div class="session-row" [class.active]="s.id === activeId()">
+              <button type="button" class="session" (click)="select(s)">
+                <div class="s-title truncate">{{ s.title }}</div>
+                <div class="s-meta">{{ s.message_count ?? 0 }} messages · {{ (s.last_message_at || s.created_at) | relative }}</div>
+              </button>
+              <button type="button" class="icon-btn sm danger del" (click)="askDelete(s)" aria-label="Delete conversation">
+                <app-icon name="trash" [size]="14" />
+              </button>
+            </div>
+          } @empty {
+            <div class="faint small pad">No conversations yet. Say hi!</div>
+          }
+        }
+      }
+    </div>
+  </aside>
+  @if (showSessions()) {
+    <div class="scrim" (click)="showSessions.set(false)"></div>
+  }
+
+  <!-- Conversation -->
+  <section class="conversation card">
+    <div class="conv-head">
+      <button type="button" class="icon-btn history-btn" (click)="showSessions.set(true)" aria-label="Show conversations">
+        <app-icon name="history" [size]="18" />
+      </button>
+      <div class="grow">
+        <div class="conv-title truncate">{{ activeSession()?.title || (activeId() ? 'Conversation' : 'New conversation') }}</div>
+        <div class="conv-sub"><span class="dot online"></span> Personal AI · understands English, தமிழ் and Tanglish</div>
+      </div>
+      @if (activeId()) {
+        <button type="button" class="btn btn-ghost btn-sm" (click)="askDelete()">
+          <app-icon name="trash" [size]="15" /> Clear
+        </button>
+      }
+    </div>
+    <div class="conv-body">
+      <app-chat-thread
+        [sessionId]="activeId()"
+        [suggestions]="suggestions"
+        (sessionCreated)="onSessionCreated($event)"
+        (activity)="onActivity()"
+      />
+    </div>
+  </section>
+</div>
+
+@if (confirmDelete(); as s) {
+  <app-modal title="Clear this conversation?" [width]="420" (close)="confirmDelete.set(null)">
+    <p class="muted">“{{ s.title }}” and all its messages will be permanently deleted. Your schedule, check-ins and saved memories are not affected.</p>
+    <div modal-footer>
+      <button type="button" class="btn btn-secondary" (click)="confirmDelete.set(null)">Cancel</button>
+      <button type="button" class="btn btn-danger" (click)="doDelete()" [disabled]="deleting()">
+        @if (deleting()) { <span class="spinner" style="width: 14px; height: 14px"></span> }
+        Delete
+      </button>
+    </div>
+  </app-modal>
+}

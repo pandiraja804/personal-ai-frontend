@@ -1,0 +1,38 @@
+.layout { grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.6fr); align-items: start; }
+.profile-card { position: sticky; top: calc(var(--header-h) + 20px); }
+.p-top { display: flex; align-items: center; gap: 14px; }
+.avatar { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--gradient); color: #fff; font-size: 22px; font-weight: 700; flex-shrink: 0; }
+.p-meta { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 4px; }
+.bio { margin-top: 12px; color: var(--text-muted); line-height: 1.55; }
+.p-section { margin-top: 16px; }
+.p-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.t-goal { background: var(--success-soft); color: var(--success-text); }
+.t-learn { background: var(--warning-soft); color: var(--warning-text); }
+.pref { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.pref:last-child { border-bottom: 0; }
+.pref-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 6px; }
+.add-pref { align-self: flex-start; }
+.form-actions { justify-content: flex-end; }
+.err { font-size: 12px; color: var(--danger-text); }
+
+.mem-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px; }
+.filters .search { min-width: 200px; }
+.cat-chips { width: 100%; }
+.cat-chips .chip { height: 30px; font-size: 12.5px; }
+.mem-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.mem { display: flex; flex-direction: column; gap: 8px; padding: 16px; transition: transform 0.15s, box-shadow 0.15s; }
+.mem:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.mem.inactive { opacity: 0.6; border-style: dashed; }
+.m-title { font-size: 15px; }
+.m-content { color: var(--text-muted); font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; flex: 1; }
+.m-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+.stars span { color: var(--border-strong); font-size: 13px; }
+.stars span.on { color: #f59e0b; }
+.full { grid-column: 1 / -1; }
+
+@media (max-width: 1024px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .profile-card { position: static; }
+}

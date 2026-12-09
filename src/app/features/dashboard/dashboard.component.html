@@ -1,0 +1,199 @@
+<div class="page">
+  <!-- Welcome -->
+  <section class="welcome">
+    <div class="welcome-text">
+      <div class="date">{{ today | prettyDate: 'long' }}</div>
+      <h1>{{ greeting() }}{{ name() ? ', ' + name() : '' }} 👋</h1>
+      <p class="lead">
+        I'm your AI assistant. I've lined up your day below — ask me anything, anytime.
+      </p>
+      <div class="quote"><app-icon name="sparkle" [size]="15" /> {{ motivation }}</div>
+    </div>
+    <div class="welcome-now">
+      @if (current.loading() && !current.data()) {
+        <app-skeleton [rows]="2" [height]="18" />
+      } @else if (currentItem()) {
+        <div class="now-label"><span class="live-dot"></span> Happening now</div>
+        <div class="now-title">{{ currentItem()!.activity }}</div>
+        <div class="now-time">{{ currentItem()!.start_time | time12 }} – {{ currentItem()!.end_time | time12 }}</div>
+      } @else if (nextItem()) {
+        <div class="now-label">Up next</div>
+        <div class="now-title">{{ nextItem()!.activity }}</div>
+        <div class="now-time">{{ nextItem()!.start_time | time12 }} – {{ nextItem()!.end_time | time12 }}</div>
+      } @else {
+        <div class="now-label">Free time</div>
+        <div class="now-title">Nothing scheduled right now</div>
+        <a routerLink="/schedule" class="now-link">Plan your day →</a>
+      }
+    </div>
+  </section>
+
+  <!-- Overview stats -->
+  <section class="grid grid-4">
+    <div class="card stat">
+      <div class="stat-icon"><app-icon name="calendar" /></div>
+      <div>
+        <div class="stat-label">Scheduled today</div>
+        <div class="stat-value">{{ plan.data() ? activeItems().length : '—' }}</div>
+        <div class="stat-foot">activities on your plan</div>
+      </div>
+    </div>
+    <div class="card stat">
+      <div class="stat-icon green"><app-icon name="check-circle" /></div>
+      <div>
+        <div class="stat-label">Completed</div>
+        <div class="stat-value">{{ live.data()?.planned?.completed ?? '—' }}</div>
+        <div class="stat-foot">confirmed by your check-ins</div>
+      </div>
+    </div>
+    <div class="card stat">
+      <div class="stat-icon amber"><app-icon name="clock" /></div>
+      <div>
+        <div class="stat-label">Pending</div>
+        <div class="stat-value">{{ plan.data()?.pending?.length ?? '—' }}</div>
+        <div class="stat-foot">current and upcoming</div>
+      </div>
+    </div>
+    <div class="card stat">
+      <div class="stat-icon blue"><app-icon name="trending-up" /></div>
+      <div>
+        <div class="stat-label">Productive time</div>
+        <div class="stat-value">{{ live.data() ? (live.data()!.minutes.productive_work | duration) : '—' }}</div>
+        <div class="stat-foot">
+          @if (live.data(); as l) {
+            + {{ l.minutes.learning | duration }} learning
+          } @else {
+            from today's check-ins
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid main-grid">
+    <!-- Today's schedule -->
+    <div class="card">
+      <div class="card-head">
+        <h2><app-icon name="calendar" /> Today's schedule</h2>
+        <a routerLink="/schedule" class="btn btn-ghost btn-sm">Manage <app-icon name="chevron-right" [size]="14" /></a>
+      </div>
+      @if (plan.loading() && !plan.data()) {
+        <app-skeleton [rows]="5" [height]="38" />
+      } @else if (plan.errorMessage()) {
+        <app-error-state [message]="plan.errorMessage()!" (retry)="plan.load()" />
+      } @else if (activeItems().length === 0) {
+        <app-empty-state icon="calendar" title="No activities scheduled today"
+                         text="Upload a schedule file or add an entry, and I'll keep you on track.">
+          <a routerLink="/schedule" class="btn btn-primary btn-sm"><app-icon name="upload" [size]="15" /> Upload schedule</a>
+        </app-empty-state>
+      } @else {
+        <ul class="timeline">
+          @for (item of activeItems(); track item.id) {
+            <li class="tl-item {{ item.timing }}">
+              <div class="tl-time">{{ item.start_time | time12 }}</div>
+              <div class="tl-dot"></div>
+              <div class="tl-body">
+                <div class="row-between">
+                  <div class="tl-title truncate">{{ item.activity }}</div>
+                  @if (item.timing === 'current') {
+                    <span class="badge badge-primary">Now</span>
+                  } @else if (nextItem()?.id === item.id) {
+                    <span class="badge badge-info">Up next</span>
+                  } @else if (item.timing === 'past') {
+                    <span class="badge">Past</span>
+                  }
+                </div>
+                <div class="tl-meta">
+                  {{ item.start_time | time12 }} – {{ item.end_time | time12 }}
+                  @if (item.is_revised) {
+                    <span class="badge badge-warning">Rescheduled</span>
+                  }
+                </div>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+
+    <div class="side-col">
+      <!-- Quick actions -->
+      <div class="card">
+        <div class="card-head"><h2><app-icon name="zap" /> Quick actions</h2></div>
+        <div class="actions">
+          @for (a of quickActions; track a.label) {
+            <a class="action tone-{{ a.tone }}" [routerLink]="a.link" [queryParams]="a.query">
+              <span class="action-icon"><app-icon [name]="a.icon" [size]="18" /></span>
+              <span>{{ a.label }}</span>
+              <app-icon name="chevron-right" [size]="14" class="chev" />
+            </a>
+          }
+        </div>
+      </div>
+
+      <!-- Productivity overview -->
+      <div class="card">
+        <div class="card-head">
+          <h2><app-icon name="chart" /> Productivity today</h2>
+          <a routerLink="/productivity" class="btn btn-ghost btn-sm">Details <app-icon name="chevron-right" [size]="14" /></a>
+        </div>
+        @if (live.loading() && !live.data()) {
+          <app-skeleton [rows]="4" />
+        } @else if (live.errorMessage()) {
+          <app-error-state [message]="live.errorMessage()!" (retry)="live.load()" />
+        } @else if (live.data()) {
+          <div class="prod">
+            <app-progress-ring [value]="live.data()!.focus_ratio_percent" label="Focus score" caption="focus score" [size]="118" />
+            <div class="prod-stats">
+              <div>
+                <div class="muted small">Schedule adherence</div>
+                <div class="big">{{ live.data()!.adherence_percent === null ? '—' : live.data()!.adherence_percent + '%' }}</div>
+              </div>
+              <div>
+                <div class="muted small">Tracked time</div>
+                <div class="big">{{ live.data()!.tracked_minutes | duration }}</div>
+              </div>
+              <div>
+                <div class="muted small">Missed check-ins</div>
+                <div class="big">{{ live.data()!.missed_checkins }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="split">
+            <div class="row-between small">
+              <span><span class="dot" style="background: var(--cat-productive)"></span> Focused {{ (live.data()!.minutes.productive_work + live.data()!.minutes.learning) | duration }}</span>
+              <span><span class="dot" style="background: var(--cat-distraction)"></span> Distracted {{ live.data()!.minutes.distraction | duration }}</span>
+            </div>
+            <div class="progress">
+              @if (focusShare(); as f) {
+                <span [style.width.%]="f.productive" style="background: var(--cat-productive)"></span>
+                <span [style.width.%]="f.distraction" style="background: var(--cat-distraction)"></span>
+              }
+            </div>
+            @if (!focusShare()) {
+              <div class="faint small">No check-ins yet today. Your focus split appears after your first check-in.</div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Weekly progress -->
+  <section class="card">
+    <div class="card-head">
+      <h2><app-icon name="trending-up" /> Last 7 days</h2>
+      <span class="hint">Productive, learning and distraction time from your check-ins</span>
+    </div>
+    @if (trends.loading() && !trends.data()) {
+      <app-skeleton [rows]="1" [height]="180" />
+    } @else if (trends.errorMessage()) {
+      <app-error-state [message]="trends.errorMessage()!" (retry)="trends.load()" />
+    } @else if (trends.data()?.days_with_data === 0) {
+      <app-empty-state icon="chart" title="No tracked days yet"
+                       text="Check in each hour from the Activity Tracker and your weekly trend will appear here." />
+    } @else {
+      <app-stacked-bar-chart [data]="weekData()" [series]="series" [height]="200" />
+    }
+  </section>
+</div>

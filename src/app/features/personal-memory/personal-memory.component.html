@@ -1,0 +1,247 @@
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Personal Memory</h1>
+      <div class="sub">What your assistant knows about you. You stay in control — edit or delete anything.</div>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-primary" (click)="openMemory(null)"><app-icon name="plus" [size]="16" /> New memory</button>
+    </div>
+  </div>
+
+  <div class="alert alert-info">
+    <app-icon name="info" [size]="16" />
+    <div>Memories are only saved when you add them here or explicitly confirm a “remember this” request in chat. Ordinary conversations are never stored as memories. Relevant memories are used automatically to personalise chatbot replies.</div>
+  </div>
+
+  <div class="grid layout">
+    <!-- Profile -->
+    <div class="card profile-card">
+      @if (profile.loading() && !profile.data()) {
+        <app-skeleton [rows]="6" />
+      } @else if (profile.errorMessage()) {
+        <app-error-state [message]="profile.errorMessage()!" (retry)="profile.load()" />
+      } @else if (profile.data() && !editingProfile()) {
+        <div class="p-top">
+          <div class="avatar">{{ (profile.data()!.profile.full_name || profile.data()!.user.name || '?').slice(0, 1).toUpperCase() }}</div>
+          <div class="grow">
+            <h2>{{ profile.data()!.profile.full_name || profile.data()!.user.name }}</h2>
+            <div class="muted small">{{ profile.data()!.profile.occupation || 'Add your occupation' }}</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" (click)="startEditProfile()"><app-icon name="edit" [size]="14" /> Edit</button>
+        </div>
+        <div class="p-meta">
+          <span class="badge"><app-icon name="languages" [size]="12" /> {{ languageLabel(profile.data()!.user.preferred_language) }}</span>
+          <span class="badge"><app-icon name="clock" [size]="12" /> {{ profile.data()!.user.timezone }}</span>
+        </div>
+        @if (profile.data()!.profile.bio) {
+          <p class="bio">{{ profile.data()!.profile.bio }}</p>
+        }
+        @if (profile.data()!.profile.career_summary) {
+          <div class="p-section"><div class="p-label">Career</div><p>{{ profile.data()!.profile.career_summary }}</p></div>
+        }
+        <div class="p-section">
+          <div class="p-label"><app-icon name="target" [size]="13" /> Goals</div>
+          <div class="chips-wrap">
+            @for (g of profile.data()!.profile.personal_goals; track g) { <span class="tag t-goal">{{ g }}</span> } @empty { <span class="faint small">None yet</span> }
+          </div>
+        </div>
+        <div class="p-section">
+          <div class="p-label"><app-icon name="brain" [size]="13" /> Learning interests</div>
+          <div class="chips-wrap">
+            @for (g of profile.data()!.profile.learning_interests; track g) { <span class="tag t-learn">{{ g }}</span> } @empty { <span class="faint small">None yet</span> }
+          </div>
+        </div>
+        <div class="p-section">
+          <div class="p-label"><app-icon name="zap" [size]="13" /> Skills</div>
+          <div class="chips-wrap">
+            @for (g of profile.data()!.profile.skills; track g) { <span class="tag">{{ g }}</span> } @empty { <span class="faint small">None yet</span> }
+          </div>
+        </div>
+        <div class="p-section">
+          <div class="p-label"><app-icon name="sparkle" [size]="13" /> Interests</div>
+          <div class="chips-wrap">
+            @for (g of profile.data()!.profile.interests; track g) { <span class="tag">{{ g }}</span> } @empty { <span class="faint small">None yet</span> }
+          </div>
+        </div>
+        <div class="p-section">
+          <div class="p-label"><app-icon name="settings" [size]="13" /> Preferences</div>
+          @for (p of preferenceEntries(); track p[0]) {
+            <div class="pref"><span class="muted">{{ p[0] }}</span><span>{{ p[1] }}</span></div>
+          } @empty { <span class="faint small">None yet</span> }
+        </div>
+      } @else if (editingProfile()) {
+        <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="stack">
+          <div class="row-between"><h2>Edit profile</h2></div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="p-name">Display name</label>
+              <input id="p-name" class="input" formControlName="name" maxlength="120" />
+              @if (profileForm.controls.name.touched && profileForm.controls.name.invalid) { <span class="err">Name is required.</span> }
+            </div>
+            <div class="field">
+              <label for="p-lang">Reply language</label>
+              <select id="p-lang" class="select" formControlName="preferred_language">
+                <option value="auto">Auto-detect</option>
+                <option value="en">English</option>
+                <option value="ta">தமிழ் (Tamil)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="p-full">Full name</label>
+              <input id="p-full" class="input" formControlName="full_name" maxlength="150" />
+            </div>
+            <div class="field">
+              <label for="p-occ">Occupation</label>
+              <input id="p-occ" class="input" formControlName="occupation" maxlength="150" />
+            </div>
+            <div class="field full">
+              <label for="p-bio">About me</label>
+              <textarea id="p-bio" class="textarea" formControlName="bio" rows="2"></textarea>
+            </div>
+            <div class="field full">
+              <label for="p-career">Career summary</label>
+              <textarea id="p-career" class="textarea" formControlName="career_summary" rows="2"></textarea>
+            </div>
+            <div class="field full"><span class="label">Goals</span><app-tag-input formControlName="personal_goals" placeholder="e.g. Become an AI engineer" /></div>
+            <div class="field full"><span class="label">Learning interests</span><app-tag-input formControlName="learning_interests" placeholder="e.g. RAG, Angular signals" /></div>
+            <div class="field full"><span class="label">Skills</span><app-tag-input formControlName="skills" placeholder="e.g. Python" /></div>
+            <div class="field full"><span class="label">Interests</span><app-tag-input formControlName="interests" placeholder="e.g. Cricket" /></div>
+            <div class="field full" formArrayName="preferences">
+              <span class="label">Preferences</span>
+              @for (g of prefs.controls; track g; let i = $index) {
+                <div class="pref-row" [formGroupName]="i">
+                  <input class="input input-sm" formControlName="key" placeholder="e.g. focus_time" aria-label="Preference name" />
+                  <input class="input input-sm" formControlName="value" placeholder="e.g. morning" aria-label="Preference value" />
+                  <button type="button" class="icon-btn sm danger" (click)="removePref(i)" aria-label="Remove preference"><app-icon name="x" [size]="14" /></button>
+                </div>
+              }
+              <button type="button" class="btn btn-ghost btn-sm add-pref" (click)="addPref()"><app-icon name="plus" [size]="14" /> Add preference</button>
+            </div>
+          </div>
+          <div class="row form-actions">
+            <button type="button" class="btn btn-secondary" (click)="editingProfile.set(false)">Cancel</button>
+            <button type="submit" class="btn btn-primary" [disabled]="profileSaving()">
+              @if (profileSaving()) { <span class="spinner" style="width: 14px; height: 14px"></span> } Save profile
+            </button>
+          </div>
+        </form>
+      }
+    </div>
+
+    <!-- Memories -->
+    <div class="mem-col">
+      <div class="card filters">
+        <div class="search grow">
+          <app-icon name="search" [size]="15" />
+          <input class="input" type="search" placeholder="Search memories" [formControl]="search" aria-label="Search memories" />
+        </div>
+        <label class="check"><input type="checkbox" [checked]="includeInactive()" (change)="toggleInactive()" /> Show archived</label>
+        <div class="chips cat-chips">
+          <button type="button" class="chip" [class.active]="category() === ''" (click)="setCategory('')">All</button>
+          @for (c of categories; track c.key) {
+            <button type="button" class="chip" [class.active]="category() === c.key" (click)="setCategory(c.key)">
+              <app-icon [name]="categoryIcon[c.key]" [size]="13" /> {{ c.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (memories.loading() && !memories.data()) {
+        <div class="mem-grid">@for (i of [1, 2, 3, 4]; track i) { <div class="card"><app-skeleton [rows]="3" /></div> }</div>
+      } @else if (memories.errorMessage()) {
+        <app-error-state [message]="memories.errorMessage()!" (retry)="memories.load()" />
+      } @else if ((memories.data() ?? []).length === 0) {
+        <div class="card">
+          <app-empty-state icon="brain" [title]="query() || category() ? 'No memories match' : 'No memories yet'"
+                           text="Save things you want your assistant to remember — goals, preferences, important dates.">
+            <button type="button" class="btn btn-primary btn-sm" (click)="openMemory(null)"><app-icon name="plus" [size]="14" /> Add a memory</button>
+          </app-empty-state>
+        </div>
+      } @else {
+        <div class="mem-grid">
+          @for (m of memories.data()!; track m.id) {
+            <article class="card mem" [class.inactive]="!m.is_active">
+              <div class="row-between">
+                <span class="badge badge-primary"><app-icon [name]="categoryIcon[m.category]" [size]="12" /> {{ categoryLabel[m.category] }}</span>
+                <div class="row">
+                  <button type="button" class="icon-btn sm" (click)="openMemory(m)" aria-label="Edit memory"><app-icon name="edit" [size]="14" /></button>
+                  <button type="button" class="icon-btn sm danger" (click)="deleting.set(m)" aria-label="Delete memory"><app-icon name="trash" [size]="14" /></button>
+                </div>
+              </div>
+              <h3 class="m-title">{{ m.title }}</h3>
+              <p class="m-content">{{ m.content }}</p>
+              @if (m.tags.length) {
+                <div class="chips-wrap">@for (t of m.tags; track t) { <span class="tag">#{{ t }}</span> }</div>
+              }
+              <div class="m-foot">
+                <span class="stars" [attr.aria-label]="'Importance ' + m.importance + ' of 5'">
+                  @for (s of stars(m.importance); track $index) { <span [class.on]="s">★</span> }
+                </span>
+                <span class="faint small">
+                  @if (m.source === 'chat_confirmed') { From chat · } @else if (m.source === 'chat_auto') { Saved from chat · }
+                  @if (!m.is_active) { Archived · }
+                  {{ m.updated_at | relative }}
+                </span>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+@if (editing() !== undefined) {
+  <app-modal [title]="editing() ? 'Edit memory' : 'New memory'" (close)="editing.set(undefined)">
+    <form [formGroup]="memoryForm" (ngSubmit)="saveMemory()" id="mem-form" class="form-grid">
+      <div class="field">
+        <label for="m-cat">Category</label>
+        <select id="m-cat" class="select" formControlName="category">
+          @for (c of categories; track c.key) { <option [value]="c.key">{{ c.label }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="m-imp">Importance</label>
+        <select id="m-imp" class="select" formControlName="importance">
+          <option [ngValue]="5">5 · Critical</option>
+          <option [ngValue]="4">4 · High</option>
+          <option [ngValue]="3">3 · Normal</option>
+          <option [ngValue]="2">2 · Low</option>
+          <option [ngValue]="1">1 · Minor</option>
+        </select>
+      </div>
+      <div class="field full">
+        <label for="m-title">Title <span class="faint">(optional)</span></label>
+        <input id="m-title" class="input" formControlName="title" maxlength="200" placeholder="e.g. AWS certification" />
+      </div>
+      <div class="field full">
+        <label for="m-content">What should I remember?</label>
+        <textarea id="m-content" class="textarea" formControlName="content" rows="3" maxlength="2000"
+                  placeholder="e.g. Wants to pass AWS Solutions Architect by June"></textarea>
+        @if (memoryForm.controls.content.touched && memoryForm.controls.content.invalid) { <span class="err">Please write the memory.</span> }
+      </div>
+      <div class="field full"><span class="label">Tags</span><app-tag-input formControlName="tags" placeholder="e.g. career" /></div>
+      @if (editing()) {
+        <label class="check full"><input type="checkbox" formControlName="is_active" /> Active (uncheck to archive without deleting)</label>
+      }
+      @if (memoryError()) { <div class="field full"><div class="alert alert-danger">{{ memoryError() }}</div></div> }
+    </form>
+    <div modal-footer>
+      <button type="button" class="btn btn-secondary" (click)="editing.set(undefined)">Cancel</button>
+      <button type="submit" form="mem-form" class="btn btn-primary" [disabled]="memorySaving()">
+        @if (memorySaving()) { <span class="spinner" style="width: 14px; height: 14px"></span> } Save
+      </button>
+    </div>
+  </app-modal>
+}
+
+@if (deleting(); as m) {
+  <app-modal title="Delete this memory?" [width]="420" (close)="deleting.set(null)">
+    <p class="muted">“{{ m.title }}” will be permanently deleted. To keep it but stop using it, edit it and archive it instead.</p>
+    <div modal-footer>
+      <button type="button" class="btn btn-secondary" (click)="deleting.set(null)">Cancel</button>
+      <button type="button" class="btn btn-danger" (click)="confirmDelete()" [disabled]="deleteBusy()">Delete</button>
+    </div>
+  </app-modal>
+}

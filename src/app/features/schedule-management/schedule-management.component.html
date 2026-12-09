@@ -1,0 +1,230 @@
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>My Schedule</h1>
+      <div class="sub">Upload a plan, review what I extracted, and keep your activities up to date.</div>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-primary" (click)="formItem.set(null)"><app-icon name="plus" [size]="16" /> Add activity</button>
+    </div>
+  </div>
+
+  <div class="grid top-grid">
+    <app-upload-panel [reviewDocId]="reviewDocId()" (imported)="onImported()" (changed)="documents.load()" />
+
+    <div class="side">
+      <div class="card">
+        <div class="card-head">
+          <h2><app-icon name="file" /> Documents</h2>
+          @if (pendingDocs() > 0) {
+            <span class="badge badge-warning">{{ pendingDocs() }} awaiting review</span>
+          }
+        </div>
+        @if (documents.loading() && !documents.data()) {
+          <app-skeleton [rows]="3" [height]="32" />
+        } @else if (documents.errorMessage()) {
+          <app-error-state [message]="documents.errorMessage()!" (retry)="documents.load()" />
+        } @else {
+          <div class="doc-list">
+            @for (d of documentsList(); track d.id) {
+              <div class="doc">
+                <div class="doc-type type-{{ d.file_type }}">{{ d.file_type.toUpperCase() }}</div>
+                <div class="grow">
+                  <div class="truncate doc-name">{{ d.original_filename }}</div>
+                  <div class="faint small">{{ d.created_at | timestamp }}</div>
+                </div>
+                @if (d.status === 'extracted') {
+                  <button type="button" class="btn btn-secondary btn-xs" (click)="review(d)">Review</button>
+                } @else {
+                  <span class="badge"
+                        [class.badge-success]="d.status === 'approved'"
+                        [class.badge-danger]="d.status === 'failed'">{{ d.status | humanize }}</span>
+                }
+              </div>
+            } @empty {
+              <div class="faint small">No documents uploaded yet.</div>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><app-icon name="list" /> Plans</h2></div>
+        @if (plans.loading() && !plans.data()) {
+          <app-skeleton [rows]="2" [height]="32" />
+        } @else if (plans.errorMessage()) {
+          <app-error-state [message]="plans.errorMessage()!" (retry)="plans.load()" />
+        } @else {
+          <div class="doc-list">
+            @for (p of plans.data() ?? []; track p.id) {
+              <div class="doc" [class.inactive]="!p.is_active">
+                <div class="grow">
+                  <div class="truncate doc-name">{{ p.title }}</div>
+                  <div class="faint small">{{ p.start_date | prettyDate }} → {{ p.end_date | prettyDate }} · {{ p.item_count ?? 0 }} items</div>
+                </div>
+                <label class="switch" [title]="p.is_active ? 'Active — click to pause' : 'Paused — click to activate'">
+                  <input type="checkbox" [checked]="p.is_active" (change)="togglePlan(p)" [attr.aria-label]="'Plan ' + p.title + ' active'" />
+                  <span></span>
+                </label>
+              </div>
+            } @empty {
+              <div class="faint small">Approved uploads and manual entries create plans here.</div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Schedule viewer -->
+  <div class="card">
+    <div class="viewer-head">
+      <div class="tabs">
+        <button type="button" class="tab" [class.active]="view() === 'day'" (click)="setView('day')">Day</button>
+        <button type="button" class="tab" [class.active]="view() === 'week'" (click)="setView('week')">Week</button>
+      </div>
+      <div class="date-nav">
+        <button type="button" class="icon-btn sm" (click)="shift(-1)" aria-label="Previous"><app-icon name="chevron-left" [size]="16" /></button>
+        <input class="input input-sm date-input" type="date" [ngModel]="date()" (ngModelChange)="pickDate($event)" aria-label="Choose date" />
+        <button type="button" class="icon-btn sm" (click)="shift(1)" aria-label="Next"><app-icon name="chevron-right" [size]="16" /></button>
+        @if (date() !== today) {
+          <button type="button" class="btn btn-ghost btn-sm" (click)="goToday()">Today</button>
+        }
+      </div>
+    </div>
+
+    @if (view() === 'day') {
+      <h2 class="day-title">{{ date() | prettyDate: 'long' }}</h2>
+      @if (day.loading() && !day.data()) {
+        <app-skeleton [rows]="4" [height]="44" />
+      } @else if (day.errorMessage()) {
+        <app-error-state [message]="day.errorMessage()!" (retry)="day.load()" />
+      } @else if (sortedItems().length === 0) {
+        <app-empty-state icon="calendar" title="Nothing planned for this day" text="Add an activity or upload a schedule file.">
+          <button type="button" class="btn btn-primary btn-sm" (click)="formItem.set(null)"><app-icon name="plus" [size]="14" /> Add activity</button>
+        </app-empty-state>
+      } @else {
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr><th>Time</th><th>Activity</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+              @for (it of sortedItems(); track it.id) {
+                <tr [class.cancelled]="it.status === 'cancelled'" [class.now]="it.timing === 'current'">
+                  <td class="time mono">{{ it.start_time | time12 }} – {{ it.end_time | time12 }}</td>
+                  <td>
+                    <div class="act">{{ it.activity }}</div>
+                    @if (it.notes) { <div class="faint small">{{ it.notes }}</div> }
+                    @if (it.is_revised && it.original) {
+                      <div class="faint small">Originally {{ it.original.start_time | time12 }}–{{ it.original.end_time | time12 }}{{ it.original.activity !== it.activity ? ' · ' + it.original.activity : '' }}</div>
+                    }
+                  </td>
+                  <td>
+                    <div class="row">
+                      @switch (it.status) {
+                        @case ('completed') { <span class="badge badge-success">Completed</span> }
+                        @case ('skipped') { <span class="badge badge-warning">Skipped</span> }
+                        @case ('cancelled') { <span class="badge badge-danger">Cancelled</span> }
+                        @default {
+                          @if (it.timing === 'current') { <span class="badge badge-primary">In progress</span> }
+                          @else if (it.timing === 'past') { <span class="badge">Past</span> }
+                          @else { <span class="badge badge-info">Planned</span> }
+                        }
+                      }
+                      @if (it.is_revised) { <span class="badge badge-warning">v{{ it.version }}</span> }
+                    </div>
+                  </td>
+                  <td class="actions">
+                    @if (busyId() === it.id) {
+                      <span class="spinner" style="width: 14px; height: 14px"></span>
+                    } @else if (it.status === 'cancelled') {
+                      <button type="button" class="btn btn-ghost btn-xs" (click)="restore(it)"><app-icon name="undo" [size]="13" /> Restore</button>
+                    } @else {
+                      <button type="button" class="icon-btn sm" (click)="markDone(it)" [attr.aria-label]="it.status === 'completed' ? 'Mark as planned' : 'Mark completed'"
+                              [title]="it.status === 'completed' ? 'Mark as planned' : 'Mark completed'"><app-icon name="check" [size]="15" /></button>
+                      <button type="button" class="icon-btn sm" (click)="formItem.set(it)" aria-label="Edit" title="Edit"><app-icon name="edit" [size]="15" /></button>
+                      <button type="button" class="icon-btn sm danger" (click)="cancelTarget.set(it)" aria-label="Cancel activity" title="Cancel"><app-icon name="trash" [size]="15" /></button>
+                    }
+                    <button type="button" class="icon-btn sm" (click)="showHistory(it)" aria-label="History" title="Change history"><app-icon name="history" [size]="15" /></button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    } @else {
+      @if (week.loading() && !week.data()) {
+        <app-skeleton [rows]="1" [height]="220" />
+      } @else if (week.errorMessage()) {
+        <app-error-state [message]="week.errorMessage()!" (retry)="week.load()" />
+      } @else {
+        <div class="week">
+          @for (d of week.data()?.data ?? []; track d.date) {
+            <button type="button" class="week-day" [class.today]="d.date === today" (click)="openDay(d.date)">
+              <div class="wd-head">
+                <span class="wd-name">{{ d.weekday.slice(0, 3) }}</span>
+                <span class="wd-date">{{ d.date | prettyDate }}</span>
+              </div>
+              @for (it of d.items; track it.id) {
+                <div class="wd-item" [class.cancelled]="it.status === 'cancelled'">
+                  <span class="mono">{{ it.start_time | time12 }}</span>
+                  <span class="truncate">{{ it.activity }}</span>
+                </div>
+              } @empty {
+                <div class="faint small wd-empty">Free</div>
+              }
+            </button>
+          }
+        </div>
+      }
+    }
+  </div>
+</div>
+
+@if (formItem() !== undefined) {
+  <app-item-form [item]="formItem() ?? null" [defaultDate]="date()" (saved)="onSaved()" (closed)="formItem.set(undefined)" />
+}
+
+@if (cancelTarget(); as it) {
+  <app-modal title="Cancel this activity?" [width]="440" (close)="cancelTarget.set(null)">
+    <p class="muted">“{{ it.activity }}” ({{ it.start_time | time12 }}–{{ it.end_time | time12 }}) will be marked as cancelled. You can restore it later.</p>
+    <div class="field" style="margin-top: 14px">
+      <label for="cancel-reason">Reason <span class="faint">(optional)</span></label>
+      <input id="cancel-reason" class="input" [ngModel]="cancelReason()" (ngModelChange)="cancelReason.set($event)" maxlength="500" />
+    </div>
+    <div modal-footer>
+      <button type="button" class="btn btn-secondary" (click)="cancelTarget.set(null)">Keep it</button>
+      <button type="button" class="btn btn-danger" (click)="confirmCancel()" [disabled]="busyId() === it.id">Cancel activity</button>
+    </div>
+  </app-modal>
+}
+
+@if (history() || historyLoading()) {
+  <app-modal title="Change history" [width]="600" (close)="history.set(null); historyLoading.set(false)">
+    @if (historyLoading()) {
+      <app-skeleton [rows]="3" />
+    } @else if (history()) {
+      <div class="h-current">
+        <strong>{{ history()!.activity }}</strong> · {{ history()!.date | prettyDate }} · {{ history()!.start_time | time12 }}–{{ history()!.end_time | time12 }}
+        <span class="badge">version {{ history()!.version }}</span>
+      </div>
+      <ul class="h-list">
+        @for (c of history()!.changes; track c.id) {
+          <li>
+            <div class="row-between">
+              <span class="badge badge-primary">{{ c.change_type | humanize }}</span>
+              <span class="faint small">{{ c.created_at | timestamp }} · via {{ c.source }}</span>
+            </div>
+            @if (c.old_values) { <div class="small muted">Before: {{ changeText(c.old_values) }}</div> }
+            @if (c.new_values) { <div class="small">After: {{ changeText(c.new_values) }}</div> }
+            @if (c.reason) { <div class="small faint">Reason: {{ c.reason }}</div> }
+          </li>
+        } @empty {
+          <li class="faint">No changes — this is the original plan.</li>
+        }
+      </ul>
+    }
+  </app-modal>
+}

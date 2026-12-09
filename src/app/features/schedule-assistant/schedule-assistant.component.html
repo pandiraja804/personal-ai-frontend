@@ -1,0 +1,240 @@
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Schedule Assistant</h1>
+      <div class="sub">Ask about your day or request a change. I always show you the change and wait for your “yes” before applying it.</div>
+    </div>
+  </div>
+
+  <!-- Pending confirmation -->
+  @if (pendingAction(); as a) {
+    <div class="proposal card">
+      <div class="p-icon"><app-icon name="alert" [size]="20" /></div>
+      <div class="grow">
+        <div class="p-label">Waiting for your confirmation</div>
+        <div class="p-summary">{{ a.summary }}</div>
+        <div class="p-diff">
+          @if (pendingItem(); as it) {
+            <div class="p-col">
+              <span class="faint small">Now</span>
+              <div>{{ it.activity }}</div>
+              <div class="muted small">{{ it.date | prettyDate }} · {{ it.start_time | time12 }}–{{ it.end_time | time12 }}</div>
+            </div>
+            <app-icon name="arrow" [size]="18" class="faint" />
+          }
+          <div class="p-col after">
+            <span class="faint small">After</span>
+            @for (c of changes(a); track c.label) {
+              <div><span class="muted small">{{ c.label }}:</span> {{ c.value }}</div>
+            }
+          </div>
+        </div>
+        @for (w of proposalWarnings(); track w) {
+          <div class="p-warn"><app-icon name="alert" [size]="14" /> {{ w }}</div>
+        }
+        <div class="faint small">Expires {{ a.expires_at | timestamp }}. Nothing changes until you confirm.</div>
+      </div>
+      <div class="p-actions">
+        <button type="button" class="btn btn-success" (click)="confirm(a)" [disabled]="resolving()">
+          @if (resolving()) { <span class="spinner" style="width: 14px; height: 14px"></span> }
+          <app-icon name="check" [size]="15" /> Yes, apply
+        </button>
+        <button type="button" class="btn btn-secondary" (click)="cancel(a)" [disabled]="resolving()">No, keep it</button>
+      </div>
+    </div>
+  }
+
+  @if (lastConfirmed(); as done) {
+    <div class="alert alert-success">
+      <app-icon name="check-circle" [size]="16" />
+      <div class="grow">
+        <strong>Schedule updated.</strong>
+        {{ done.item.activity }} is now {{ done.item.date | prettyDate }}, {{ done.item.start_time | time12 }}–{{ done.item.end_time | time12 }}
+        @if (done.item.status === 'cancelled') { (cancelled) }.
+        Your original plan is kept in the change history.
+      </div>
+      <button type="button" class="icon-btn sm" (click)="lastConfirmed.set(null)" aria-label="Dismiss"><app-icon name="x" [size]="14" /></button>
+    </div>
+  }
+
+  <div class="grid layout">
+    <!-- Plan -->
+    <div class="plan-col">
+      <div class="card now-card">
+        @if (current.loading() && !current.data()) {
+          <app-skeleton [rows]="2" />
+        } @else if (current.data()) {
+          <div class="now-grid">
+            <div>
+              <div class="label"><span class="live"></span> Now</div>
+              @if (current.data()!.current.length) {
+                @for (c of current.data()!.current; track c.id) {
+                  <div class="now-title">{{ c.activity }}</div>
+                  <div class="muted small">until {{ c.end_time | time12 }}</div>
+                }
+              } @else {
+                <div class="now-title muted">Free time</div>
+              }
+            </div>
+            <div>
+              <div class="label">Next</div>
+              @if (current.data()!.next; as n) {
+                <div class="now-title">{{ n.activity }}</div>
+                <div class="muted small">at {{ n.start_time | time12 }}</div>
+              } @else {
+                <div class="now-title muted">Nothing else today</div>
+              }
+            </div>
+          </div>
+        } @else if (current.errorMessage()) {
+          <app-error-state [message]="current.errorMessage()!" (retry)="current.load()" />
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="tabs">
+            <button type="button" class="tab" [class.active]="day() === 'today'" (click)="setDay('today')">Today</button>
+            <button type="button" class="tab" [class.active]="day() === 'tomorrow'" (click)="setDay('tomorrow')">Tomorrow</button>
+          </div>
+          @if (plan.data(); as p) { <span class="hint">{{ p.date | prettyDate }}</span> }
+        </div>
+        @if (plan.loading() && !plan.data()) {
+          <app-skeleton [rows]="5" [height]="36" />
+        } @else if (plan.errorMessage()) {
+          <app-error-state [message]="plan.errorMessage()!" (retry)="plan.load()" />
+        } @else if (items().length === 0) {
+          <app-empty-state icon="calendar" title="Nothing scheduled" text="Upload or add activities in My Schedule." />
+        } @else {
+          <ul class="timeline">
+            @for (it of items(); track it.id) {
+              <li class="tl-item {{ it.timing }}" [class.highlight]="pendingAction()?.payload?.item_id === it.id">
+                <div class="tl-time">{{ it.start_time | time12 }}</div>
+                <div class="tl-dot"></div>
+                <div class="tl-body">
+                  <div class="row-between">
+                    <div class="tl-title truncate">{{ it.activity }}</div>
+                    @if (it.timing === 'current') { <span class="badge badge-primary">Now</span> }
+                    @else if (it.timing === 'past') { <span class="badge">Past</span> }
+                  </div>
+                  <div class="tl-meta">
+                    {{ it.start_time | time12 }} – {{ it.end_time | time12 }}
+                    @if (it.is_revised) { <span class="badge badge-warning">Changed</span> }
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+          <div class="plan-foot muted small">
+            {{ plan.data()!.completed_or_past.length }} done or past · {{ plan.data()!.pending.length }} still to do
+          </div>
+        }
+      </div>
+    </div>
+
+    <!-- Assistant -->
+    <div class="card assistant-card">
+      <div class="card-head">
+        <div class="tabs">
+          <button type="button" class="tab" [class.active]="mode() === 'chat'" (click)="mode.set('chat')"><app-icon name="chat" [size]="14" /> Ask</button>
+          <button type="button" class="tab" [class.active]="mode() === 'form'" (click)="mode.set('form')"><app-icon name="edit" [size]="14" /> Request a change</button>
+        </div>
+        @if (mode() === 'chat' && sessionId()) {
+          <button type="button" class="btn btn-ghost btn-sm" (click)="newConversation()"><app-icon name="plus" [size]="14" /> New</button>
+        }
+      </div>
+
+      @if (mode() === 'chat') {
+        <div class="chat-box">
+          <app-chat-thread
+            [sessionId]="sessionId()"
+            [suggestions]="suggestions"
+            [compact]="true"
+            emptyTitle="Ask about your schedule"
+            emptyText="Try “What should I do at 3 PM?” or “Move Angular practice to 4 PM”. I'll confirm before changing anything."
+            placeholder="Ask or request a change…"
+            (sessionCreated)="onSessionCreated($event)"
+            (activity)="onActivity($event)"
+          />
+        </div>
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="propose()" class="stack change-form">
+          <div class="field">
+            <label for="a-item">Which activity?</label>
+            <select id="a-item" class="select" formControlName="itemId">
+              <option [ngValue]="0" disabled>Choose from {{ day() === 'today' ? "today's" : "tomorrow's" }} schedule</option>
+              @for (it of items(); track it.id) {
+                <option [ngValue]="it.id">{{ it.start_time | time12 }} · {{ it.activity }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <span class="label">What would you like to do?</span>
+            <div class="seg">
+              <label [class.active]="form.value.operation === 'reschedule'"><input type="radio" formControlName="operation" value="reschedule" /> Move</label>
+              <label [class.active]="form.value.operation === 'rename'"><input type="radio" formControlName="operation" value="rename" /> Rename</label>
+              <label [class.active]="form.value.operation === 'cancel'"><input type="radio" formControlName="operation" value="cancel" /> Cancel</label>
+            </div>
+          </div>
+          @if (form.value.operation === 'reschedule') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="a-start">New start time</label>
+                <input id="a-start" class="input" type="time" formControlName="new_start_time" />
+              </div>
+              <div class="field">
+                <label for="a-end">New end time <span class="faint">(optional)</span></label>
+                <input id="a-end" class="input" type="time" formControlName="new_end_time" />
+              </div>
+              <div class="field full">
+                <label for="a-date">Move to another day <span class="faint">(optional)</span></label>
+                <input id="a-date" class="input" type="date" formControlName="new_date" />
+                <span class="help">If you only set a start time, the duration stays the same.</span>
+              </div>
+            </div>
+          }
+          @if (form.value.operation === 'rename') {
+            <div class="field">
+              <label for="a-name">New name</label>
+              <input id="a-name" class="input" formControlName="new_activity" maxlength="255" />
+            </div>
+          }
+          <div class="field">
+            <label for="a-reason">Reason <span class="faint">(optional)</span></label>
+            <input id="a-reason" class="input" formControlName="reason" maxlength="255" />
+          </div>
+          @if (form.touched && form.errors?.['nothingToChange']) {
+            <div class="err small">Tell me what should change.</div>
+          }
+          <button type="submit" class="btn btn-gradient" [disabled]="proposing() || !form.value.itemId">
+            @if (proposing()) { <span class="spinner" style="width: 14px; height: 14px"></span> }
+            <app-icon name="sparkle" [size]="15" /> Preview change
+          </button>
+
+          @if (proposal(); as p) {
+            @switch (p.status) {
+              @case ('ambiguous') {
+                <div class="alert alert-info">
+                  <app-icon name="info" [size]="16" />
+                  <div class="grow">I found more than one match. Which one?
+                    <div class="cands">
+                      @for (c of $any(p).candidates; track c.id) {
+                        <button type="button" class="chip" (click)="pickCandidate(c)">{{ c.start_time | time12 }} · {{ c.activity }}</button>
+                      }
+                    </div>
+                  </div>
+                </div>
+              }
+              @case ('not_found') {
+                <div class="alert alert-warning"><app-icon name="alert" [size]="16" /> I couldn't find that activity on {{ $any(p).date | prettyDate }}.</div>
+              }
+              @case ('no_changes') {
+                <div class="alert alert-info"><app-icon name="info" [size]="16" /> That's already how it's scheduled — nothing to change.</div>
+              }
+            }
+          }
+        </form>
+      }
+    </div>
+  </div>
+</div>

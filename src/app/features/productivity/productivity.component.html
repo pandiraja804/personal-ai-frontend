@@ -1,0 +1,312 @@
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Productivity Analytics</h1>
+      <div class="sub">Measured from your check-ins. Missed hours are “unknown”, never counted as wasted.</div>
+    </div>
+    <div class="page-actions">
+      <div class="tabs">
+        <button type="button" class="tab" [class.active]="period() === 'daily'" (click)="setPeriod('daily')">Daily</button>
+        <button type="button" class="tab" [class.active]="period() === 'weekly'" (click)="setPeriod('weekly')">Weekly</button>
+        <button type="button" class="tab" [class.active]="period() === 'monthly'" (click)="setPeriod('monthly')">Monthly</button>
+      </div>
+      <button type="button" class="icon-btn" (click)="shift(-1)" aria-label="Previous"><app-icon name="chevron-left" /></button>
+      <input class="input input-sm date-input" type="date" [max]="today" [ngModel]="date()" (ngModelChange)="pickDate($event)" aria-label="Choose date" />
+      <button type="button" class="icon-btn" (click)="shift(1)" [disabled]="date() >= today" aria-label="Next"><app-icon name="chevron-right" /></button>
+    </div>
+  </div>
+
+  <!-- ================= DAILY ================= -->
+  @if (period() === 'daily') {
+    @if (live.loading() && !live.data()) {
+      <div class="grid grid-4">@for (i of [1, 2, 3, 4]; track i) { <div class="card"><app-skeleton [rows]="2" /></div> }</div>
+    } @else if (live.errorMessage()) {
+      <app-error-state [message]="live.errorMessage()!" (retry)="live.load()" />
+    } @else if (live.data()) {
+      <section class="grid kpis">
+        <div class="card score-card">
+          <app-progress-ring [value]="live.data()!.focus_ratio_percent" [size]="128" label="Focus score" caption="focus score" />
+          <div class="score-text">
+            <h3>Daily focus score</h3>
+            <p class="muted small">Share of tracked time spent on productive work or learning.</p>
+            @if (live.data()!.focus_ratio_percent === null) {
+              <p class="faint small">Check in at least once to get a score.</p>
+            }
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="card stat">
+            <div class="stat-icon blue"><app-icon name="trending-up" /></div>
+            <div><div class="stat-label">Productive work</div><div class="stat-value">{{ live.data()!.minutes.productive_work | duration }}</div>
+              <div class="stat-foot">+ {{ live.data()!.minutes.learning | duration }} learning</div></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-icon red"><app-icon name="zap" /></div>
+            <div><div class="stat-label">Distraction</div><div class="stat-value">{{ live.data()!.minutes.distraction | duration }}</div>
+              <div class="stat-foot">{{ live.data()!.minutes.break | duration }} on breaks (not counted)</div></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-icon"><app-icon name="target" /></div>
+            <div><div class="stat-label">Schedule adherence</div>
+              <div class="stat-value">{{ live.data()!.adherence_percent === null ? '—' : live.data()!.adherence_percent + '%' }}</div>
+              <div class="stat-foot">of activities with data</div></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-icon green"><app-icon name="check-circle" /></div>
+            <div><div class="stat-label">Completed / incomplete</div>
+              <div class="stat-value">{{ live.data()!.planned.completed }} <span class="faint">/ {{ live.data()!.planned.incomplete }}</span></div>
+              <div class="stat-foot">{{ live.data()!.planned.no_data }} without check-in · {{ live.data()!.planned.upcoming }} upcoming</div></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-icon amber"><app-icon name="alert" /></div>
+            <div><div class="stat-label">Missed check-ins</div><div class="stat-value">{{ live.data()!.missed_checkins }}</div>
+              <div class="stat-foot">{{ live.data()!.missed_minutes | duration }} unknown</div></div>
+          </div>
+          <div class="card stat">
+            <div class="stat-icon"><app-icon name="clock" /></div>
+            <div><div class="stat-label">Tracked time</div><div class="stat-value">{{ live.data()!.tracked_minutes | duration }}</div>
+              <div class="stat-foot">from your check-ins</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="grid grid-2">
+        <!-- AI summary -->
+        <div class="card ai-card">
+          <div class="card-head">
+            <h2><app-icon name="sparkle" /> Daily summary</h2>
+            @if (report.data(); as r) {
+              <span class="hint">Generated {{ r.generated_at | timestamp }}</span>
+            }
+          </div>
+          @if (report.loading() && !report.loaded()) {
+            <app-skeleton [rows]="4" />
+          } @else if (report.errorMessage()) {
+            <app-error-state [message]="report.errorMessage()!" (retry)="report.load()" />
+          } @else if (report.data()) {
+            @if (report.data()!.ai_generated.feedback) {
+              <p class="feedback">{{ report.data()!.ai_generated.feedback }}</p>
+            } @else {
+              <p class="muted">This report has measured data only (no AI feedback).</p>
+            }
+            @if (report.data()!.ai_generated.recommendations.length) {
+              <h3 class="rec-title">Suggestions for you</h3>
+              <ul class="recs">
+                @for (rec of report.data()!.ai_generated.recommendations; track $index) {
+                  <li><app-icon name="sparkle" [size]="14" /> <span class="grow">{{ rec.text }}</span>
+                    <span class="badge" [class.badge-primary]="rec.source === 'ai'">{{ rec.source === 'ai' ? 'AI' : 'Rule' }}</span></li>
+                }
+              </ul>
+            }
+            <div class="row ai-actions">
+              <button type="button" class="btn btn-secondary btn-sm" (click)="generate(true)" [disabled]="generating()">
+                @if (generating()) { <span class="spinner" style="width: 13px; height: 13px"></span> } <app-icon name="refresh" [size]="14" /> Regenerate
+              </button>
+            </div>
+          } @else {
+            <app-empty-state icon="sparkle" title="No summary for this day yet"
+                             text="Generate a report to get your daily productivity summary and personalised suggestions.">
+              <div class="row">
+                <button type="button" class="btn btn-gradient btn-sm" (click)="generate(true)" [disabled]="generating()">
+                  @if (generating()) { <span class="spinner" style="width: 13px; height: 13px"></span> } <app-icon name="sparkle" [size]="14" /> Generate with AI
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" (click)="generate(false)" [disabled]="generating()">Measured only</button>
+              </div>
+            </app-empty-state>
+          }
+        </div>
+
+        <!-- Breakdown -->
+        <div class="card">
+          <div class="card-head"><h2><app-icon name="chart" /> Activity breakdown</h2></div>
+          @if (hasBreakdown()) {
+            <app-donut-chart [segments]="breakdown()" />
+          } @else {
+            <app-empty-state icon="chart" title="No tracked time yet" text="Your breakdown appears after your first check-in." />
+          }
+        </div>
+      </section>
+
+      <!-- Plan vs actual -->
+      <section class="card">
+        <div class="card-head">
+          <h2><app-icon name="list" /> Plan vs actual</h2>
+          <span class="hint">Completed and missed activities</span>
+        </div>
+        @if (live.data()!.plan_vs_actual.length === 0) {
+          <app-empty-state icon="calendar" title="Nothing was planned for this day" />
+        } @else {
+          <div class="table-scroll">
+            <table class="table">
+              <thead><tr><th>Planned</th><th>Time</th><th>What you did</th><th class="num">Matched</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (row of live.data()!.plan_vs_actual; track row.item_id) {
+                  <tr>
+                    <td class="strong">{{ row.planned.activity }}</td>
+                    <td class="mono muted nowrap">{{ row.planned.start_time | time12 }}–{{ row.planned.end_time | time12 }}</td>
+                    <td>
+                      @for (a of row.actual; track a.start_time) {
+                        <div class="small">
+                          <span class="cat-dot c-{{ a.category }}"></span>
+                          {{ a.response || (a.category | humanize) }}
+                        </div>
+                      } @empty {
+                        <span class="faint small">—</span>
+                      }
+                    </td>
+                    <td class="num">{{ row.matched_minutes | duration }} <span class="faint">/ {{ row.planned.minutes | duration }}</span></td>
+                    <td><span class="badge {{ statusBadge[row.status].cls }}">{{ statusBadge[row.status].label }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    }
+  } @else {
+    <!-- ================= WEEKLY / MONTHLY ================= -->
+    @if (periodData.loading() && !periodData.data()) {
+      <div class="card"><app-skeleton [rows]="6" /></div>
+    } @else if (periodData.errorMessage()) {
+      <app-error-state [message]="periodData.errorMessage()!" (retry)="periodData.load()" />
+    } @else if (periodData.data()) {
+      <div class="period-range muted">
+        {{ periodData.data()!.measured.start_date | prettyDate }} → {{ periodData.data()!.measured.end_date | prettyDate }}
+        · {{ periodData.data()!.measured.days_with_tracked_data }} day(s) with check-ins
+      </div>
+      <section class="grid grid-4">
+        <div class="card stat">
+          <div class="stat-icon"><app-icon name="focus" /></div>
+          <div><div class="stat-label">Focus score</div>
+            <div class="stat-value">{{ periodData.data()!.measured.focus_ratio_percent === null ? '—' : periodData.data()!.measured.focus_ratio_percent + '%' }}</div></div>
+        </div>
+        <div class="card stat">
+          <div class="stat-icon green"><app-icon name="target" /></div>
+          <div><div class="stat-label">Schedule adherence</div>
+            <div class="stat-value">{{ periodData.data()!.measured.adherence_percent === null ? '—' : periodData.data()!.measured.adherence_percent + '%' }}</div>
+            <div class="stat-foot">{{ periodData.data()!.measured.planned_tasks.completed }} completed · {{ periodData.data()!.measured.planned_tasks.incomplete }} incomplete</div></div>
+        </div>
+        <div class="card stat">
+          <div class="stat-icon blue"><app-icon name="trending-up" /></div>
+          <div><div class="stat-label">Productive work</div>
+            <div class="stat-value">{{ periodData.data()!.measured.minutes.productive_work | duration }}</div>
+            <div class="stat-foot">avg {{ periodData.data()!.measured.average_per_tracked_day.productive_work | duration }} per tracked day</div></div>
+        </div>
+        <div class="card stat">
+          <div class="stat-icon red"><app-icon name="zap" /></div>
+          <div><div class="stat-label">Distraction</div>
+            <div class="stat-value">{{ periodData.data()!.measured.minutes.distraction | duration }}</div>
+            <div class="stat-foot">{{ periodData.data()!.measured.missed_checkins }} missed check-ins</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2><app-icon name="chart" /> Day by day</h2></div>
+        @if (periodData.data()!.measured.days_with_tracked_data === 0) {
+          <app-empty-state icon="chart" title="No check-ins in this period" />
+        } @else {
+          <app-stacked-bar-chart [data]="periodChart()" [series]="allSeries" [height]="220" />
+        }
+      </section>
+
+      <section class="grid grid-2">
+        <div class="card">
+          <div class="card-head"><h2><app-icon name="chart" /> Activity breakdown</h2></div>
+          @if (hasBreakdown()) {
+            <app-donut-chart [segments]="breakdown()" />
+          } @else {
+            <app-empty-state icon="chart" title="No tracked time" />
+          }
+        </div>
+        <div class="card ai-card">
+          <div class="card-head"><h2><app-icon name="sparkle" /> {{ period() === 'weekly' ? 'Weekly' : 'Monthly' }} insights</h2></div>
+          @if (periodAi(); as ai) {
+            <p class="feedback">{{ ai.summary || 'No AI summary was returned for this period.' }}</p>
+            <ul class="recs">
+              @for (rec of ai.recommendations; track $index) {
+                <li><app-icon name="sparkle" [size]="14" /> <span class="grow">{{ rec.text }}</span>
+                  <span class="badge" [class.badge-primary]="rec.source === 'ai'">{{ rec.source === 'ai' ? 'AI' : 'Rule' }}</span></li>
+              }
+            </ul>
+          } @else {
+            <p class="muted">Get a personalised summary and improvement suggestions for this period.</p>
+            <button type="button" class="btn btn-gradient btn-sm get-ai" (click)="loadPeriodAi()" [disabled]="periodAiLoading()">
+              @if (periodAiLoading()) { <span class="spinner" style="width: 13px; height: 13px"></span> } <app-icon name="sparkle" [size]="14" /> Get AI insights
+            </button>
+          }
+          @if (periodData.data()!.measured.most_often_incomplete.length) {
+            <h3 class="rec-title">Most often left incomplete</h3>
+            <ul class="recs">
+              @for (x of periodData.data()!.measured.most_often_incomplete; track x.activity) {
+                <li><app-icon name="alert" [size]="14" /> <span class="grow">{{ x.activity }}</span> <span class="badge badge-warning">{{ x.times }}×</span></li>
+              }
+            </ul>
+          }
+        </div>
+      </section>
+    }
+  }
+
+  <!-- Distractions by hour -->
+  <section class="grid grid-2">
+    <div class="card">
+      <div class="card-head">
+        <h2><app-icon name="clock" /> When distractions happen</h2>
+        <span class="hint">{{ period() === 'daily' ? 'Last 7 days' : 'This period' }} · number of distracted hours</span>
+      </div>
+      @if (hourBars().length === 0) {
+        <app-empty-state icon="check-circle" title="No distractions recorded" text="Nice focus! Hours you check in as distracted will show up here." />
+      } @else {
+        <div class="hbars">
+          @for (b of hourBars(); track b.hour) {
+            <div class="hbar" [title]="b.count + ' distracted hour(s) starting ' + b.hour">
+              <span class="hb-label mono">{{ b.hour | time12 }}</span>
+              <span class="hb-track"><span class="hb-fill" [style.width.%]="b.pct"></span></span>
+              <span class="hb-val mono">{{ b.count }}</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- Trends -->
+    <div class="card">
+      <div class="card-head">
+        <h2><app-icon name="trending-up" /> Trends</h2>
+        <div class="tabs small-tabs">
+          @for (d of [7, 14, 30]; track d) {
+            <button type="button" class="tab" [class.active]="trendDays() === d" (click)="setTrendDays(d)">{{ d }}d</button>
+          }
+        </div>
+      </div>
+      @if (trends.loading() && !trends.data()) {
+        <app-skeleton [rows]="1" [height]="160" />
+      } @else if (trends.errorMessage()) {
+        <app-error-state [message]="trends.errorMessage()!" (retry)="trends.load()" />
+      } @else if (trends.data()) {
+        @if (trends.data()!.days_with_data === 0) {
+          <app-empty-state icon="trending-up" title="Not enough data yet" text="Keep checking in — trends appear once you have a few tracked days." />
+        } @else {
+          <app-stacked-bar-chart [data]="trendChart()" [series]="series3" [height]="170" />
+          <div class="directions">
+            @for (t of trendDirections(); track t.key) {
+              <div class="dir dir-{{ t.direction }}">
+                <span class="muted small">{{ t.label }}</span>
+                <span class="dir-val">
+                  @switch (t.direction) {
+                    @case ('up') { ↑ Rising }
+                    @case ('down') { ↓ Falling }
+                    @case ('flat') { → Steady }
+                    @case ('insufficient_data') { Need more data }
+                    @default { {{ t.direction | humanize }} }
+                  }
+                </span>
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+  </section>
+</div>

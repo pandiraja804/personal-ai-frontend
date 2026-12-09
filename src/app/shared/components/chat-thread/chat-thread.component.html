@@ -1,0 +1,193 @@
+<div class="thread" [class.compact]="compact()">
+  @if (ctrl.aiUnavailable()) {
+    <div class="ai-banner" role="status">
+      <app-icon name="alert" [size]="14" />
+      <span>AI answers are temporarily unavailable. Your schedule, check-ins and changes still work.</span>
+    </div>
+  }
+
+  <div class="scroller" #scroller aria-live="polite">
+    @if (ctrl.historyLoading()) {
+      <div class="pad"><app-skeleton [rows]="4" [height]="44" /></div>
+    } @else if (ctrl.historyError()) {
+      <div class="pad"><app-error-state [message]="ctrl.historyError()!" (retry)="ctrl.loadHistory(ctrl.sessionId()!)" /></div>
+    } @else if (ctrl.messages().length === 0) {
+      <div class="welcome">
+        <div class="orb"><app-icon name="sparkle" [size]="26" /></div>
+        <h2>{{ emptyTitle() }}</h2>
+        <p class="muted">{{ emptyText() }}</p>
+        @if (suggestions().length) {
+          <div class="suggest-grid">
+            @for (s of suggestions(); track s.label) {
+              <button type="button" class="suggest" (click)="send(s.prompt)" [disabled]="ctrl.sending()">
+                <app-icon [name]="s.icon || 'sparkle'" [size]="16" />
+                <span>{{ s.label }}</span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="messages">
+        @for (m of ctrl.messages(); track m.key) {
+          @if (m.role === 'user') {
+            <div class="msg user" [class.failed]="m.status === 'error'">
+              <div class="bubble-wrap">
+                <div class="bubble" [class.sending]="m.status === 'sending'">{{ m.content }}</div>
+                @if (m.status === 'error') {
+                  <div class="send-error">
+                    <app-icon name="alert" [size]="13" /> {{ m.error }}
+                    @if (m.retryable) {
+                      <button type="button" class="link-btn" (click)="ctrl.retry(m.key)" [disabled]="ctrl.sending()">Retry</button>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="msg assistant">
+              <div class="avatar ai" [class.notice-avatar]="m.kind === 'notice'">
+                <app-icon [name]="m.kind === 'notice' ? (m.tone === 'error' ? 'x-circle' : m.tone === 'warning' ? 'alert' : 'info') : 'sparkle'" [size]="15" />
+              </div>
+              <div class="bubble-wrap">
+                <div class="bubble tone-{{ m.tone || 'none' }}" [class.notice]="m.kind === 'notice'">{{ m.content }}</div>
+
+                @if (m.note) {
+                  <div class="note"><app-icon name="info" [size]="13" /> {{ m.note }}</div>
+                }
+
+                @if (m.schedule; as sc) {
+                  <div class="sched-card">
+                    <div class="sc-head">
+                      <app-icon name="calendar" [size]="14" /> {{ sc.title }}
+                      <span class="faint">· {{ sc.items.length }} {{ sc.items.length === 1 ? 'item' : 'items' }}</span>
+                    </div>
+                    @for (it of sc.items; track it.id; let i = $index) {
+                      <div class="sc-row" [class.hl]="isHighlighted(m, it.id)" [class.now]="it.timing === 'current'">
+                        @if (m.options?.length && m.key === lastAssistantKey()) {
+                          <span class="sc-num">{{ i + 1 }}</span>
+                        }
+                        <span class="sc-time mono">{{ it.start_time | time12 }}–{{ it.end_time | time12 }}</span>
+                        <span class="sc-act">{{ it.activity }}</span>
+                        @if (isHighlighted(m, it.id)) {
+                          <span class="badge badge-success">Saved</span>
+                        } @else if (it.timing === 'current') {
+                          <span class="badge badge-primary">Now</span>
+                        } @else if (it.is_revised) {
+                          <span class="badge badge-warning">Changed</span>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if (m.confirm; as cf) {
+                  <div class="action-card state-{{ cf.state }}">
+                    <div class="ac-head">
+                      <app-icon [name]="cf.state === 'done' ? 'check-circle' : cf.state === 'failed' ? 'x-circle' : 'calendar'" [size]="15" />
+                      @switch (cf.state) {
+                        @case ('done') { {{ cf.result || 'Saved' }} }
+                        @case ('failed') { {{ cf.result || 'Not saved' }} }
+                        @case ('cancelled') { Discarded, nothing changed }
+                        @case ('closed') { No longer pending }
+                        @case ('working') { Saving… }
+                        @default { Waiting for your confirmation }
+                      }
+                    </div>
+                    <div class="ac-summary">{{ cf.summary }}</div>
+                    @for (d of cf.details; track d) {
+                      <div class="ac-detail">{{ d }}</div>
+                    }
+                    @for (w of cf.warnings; track w) {
+                      <div class="ac-warn"><app-icon name="alert" [size]="13" /> {{ w }}</div>
+                    }
+                    @if (cf.state === 'pending' || cf.state === 'working') {
+                      <div class="ac-actions">
+                        <button type="button" class="btn btn-success btn-sm" (click)="answer(m, true)" [disabled]="ctrl.sending() || cf.state === 'working'">
+                          @if (cf.state === 'working') { <span class="spinner" style="width: 13px; height: 13px"></span> }
+                          @else { <app-icon name="check" [size]="14" /> }
+                          {{ cf.confirmLabel }}
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" (click)="answer(m, false)" [disabled]="ctrl.sending() || cf.state === 'working'">
+                          No, keep my schedule
+                        </button>
+                      </div>
+                      <div class="faint small">Nothing changes until you confirm. You can also reply “yes” or “no”.</div>
+                    }
+                  </div>
+                }
+
+                @if (m.options?.length && m.key === lastAssistantKey()) {
+                  <div class="opt-row">
+                    @for (o of m.options!; track o.label) {
+                      <button type="button" class="chip" (click)="send(o.label)" [disabled]="ctrl.sending()">{{ o.label }}</button>
+                    }
+                  </div>
+                }
+
+                <div class="meta">
+                  @if (m.source === 'builtin') {
+                    <span class="badge badge-warning" title="Written in advance, not generated by AI">Built-in tip</span>
+                  } @else if (m.source === 'local' && m.kind !== 'notice') {
+                    <span class="badge" title="Answered from your schedule data without AI">From your data</span>
+                  } @else if (m.source === 'data') {
+                    <span class="badge" title="Answered from your own records, without AI">From your data</span>
+                  } @else if (m.source === 'rules') {
+                    <span class="badge" title="A built-in assistant reply, without AI">Built-in reply</span>
+                  } @else if (m.source === 'backend') {
+                    <span class="badge badge-warning" title="The AI service was unavailable, so this answer came straight from your data.">Basic reply</span>
+                  }
+                  @if (m.memorySaved?.length) {
+                    <span class="badge badge-success" [title]="'Saved to Personal Memory: ' + m.memorySaved!.join(' · ')">Personal memory saved</span>
+                  }
+                  @if (m.intent && m.intent !== 'GENERAL_CHAT') {
+                    <span class="badge badge-primary">{{ intentLabels[m.intent] || m.intent }}</span>
+                  }
+                  @if (m.language && m.language !== 'en') {
+                    <span class="badge">{{ m.language === 'ta' ? 'தமிழ்' : m.language === 'tanglish' ? 'Tanglish' : m.language }}</span>
+                  }
+                  <span>{{ m.createdAt | relative }}</span>
+                </div>
+              </div>
+            </div>
+          }
+        }
+        @if (ctrl.sending()) {
+          <div class="msg assistant">
+            <div class="avatar ai"><app-icon name="sparkle" [size]="15" /></div>
+            <div class="bubble typing" aria-label="Assistant is working"><span></span><span></span><span></span></div>
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  @if (ctrl.messages().length > 0 && suggestions().length) {
+    <div class="chips-row">
+      @for (s of suggestions(); track s.label) {
+        <button type="button" class="chip" (click)="send(s.prompt)" [disabled]="ctrl.sending()">
+          <app-icon [name]="s.icon || 'sparkle'" [size]="13" /> {{ s.label }}
+        </button>
+      }
+    </div>
+  }
+
+  <form class="composer" (ngSubmit)="submit()">
+    <textarea #box class="box" rows="1" [formControl]="input" [placeholder]="placeholder()"
+              (keydown)="onKeydown($event)" (input)="autosize()" aria-label="Message"></textarea>
+    <button type="submit" class="send" [disabled]="ctrl.sending() || !input.value.trim() || input.invalid" aria-label="Send message">
+      @if (ctrl.sending()) {
+        <span class="spinner" style="width: 16px; height: 16px"></span>
+      } @else {
+        <app-icon name="send" [size]="17" />
+      }
+    </button>
+  </form>
+  <div class="composer-hint">
+    @if (input.value.length > maxLen - 200) {
+      <span [class.over]="input.invalid">{{ input.value.length }}/{{ maxLen }}</span>
+    } @else {
+      <span>Enter to send · Shift+Enter for a new line</span>
+    }
+  </div>
+</div>
